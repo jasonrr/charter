@@ -343,6 +343,9 @@ const apiHandler = {
       // a browser send, so an Origin allowlist protects nothing here. Without
       // this, the v2 handler 403s every browser-origin request on a custom domain.
       allowedOriginHostnames: "*",
+      // No subscription streams: the handler and its event bus live for one request, so a subscriptions/listen stream could never deliver anything.
+      maxSubscriptions: 0,
+      onerror: (e) => console.error("mcp handler:", e),
     })(request, env, ctx);
   },
 };

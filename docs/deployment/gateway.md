@@ -452,6 +452,8 @@ token audience).
 
 `/mcp` is served by `@modelcontextprotocol/server` 2.4 through `agents/mcp/server`'s stateless
 handler. `GET /mcp` answers 405; the gateway offers no standalone SSE stream.
+`subscriptions/listen` requests from 2026-07-28 clients are refused for the same
+reason: the gateway is stateless, so it has nothing to push.
 
 ## Staging
 
@@ -658,13 +660,13 @@ runbook (the top-level config), and staging stays alive as pre-prod.
   Verifying section's curls remain worth running on every deploy: they check
   the *deployed* Worker and its config, which no test of the source can.
 
-- **One moderate `npm audit --omit=dev` advisory is knowingly deferred**:
-  esbuild `<=0.24.2` can answer any website's requests to its development
-  server. It comes in through the build tooling, and the deployed Worker bundle
-  does not contain esbuild. The five advisories this section used to defer
-  (`@hono/node-server`, reached through the old `@modelcontextprotocol/sdk`)
-  are gone with that package. `npm audit fix` clears the esbuild one only by
-  moving the toolchain, which is separate work.
+- **`npm audit --omit=dev` reports no advisories.** The ones this section used
+  to defer (`@hono/node-server`, reached through the old
+  `@modelcontextprotocol/sdk`, and an esbuild development-server advisory) are
+  gone with that package and a plain `npm audit fix`, which only touched the
+  lockfile. Nothing is deferred. A full `npm audit` still lists dev-tooling
+  advisories whose fix is `--force` (a breaking `@cloudflare/vitest-pool-workers`
+  bump); none ships in the Worker bundle.
 
 ## What the gateway does not do
 

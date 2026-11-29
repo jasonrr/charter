@@ -801,5 +801,47 @@ describe("OAuth end to end (authorize → token → /mcp → refresh)", () => {
       await res.text();
       expect(res.status).toBe(405);
     });
+
+    it("refuses a 2026-07-28 subscriptions/listen in-band: the per-request handler has no bus to deliver from", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const MODERN = "2026-07-28";
+      const res = await call(env, "/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tokens.access_token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": MODERN,
+          "Mcp-Method": "subscriptions/listen",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "subscriptions/listen",
+          params: {
+            notifications: { toolsListChanged: true },
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": MODERN,
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+      // An open stream never ends, so read it with a timer and cancel rather than hang the suite.
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let body = "";
+      const timer = setTimeout(() => void reader.cancel(), 1000);
+      try {
+        for (let r = await reader.read(); !r.done; r = await reader.read()) body += decoder.decode(r.value);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!body) body = "<stream still open>";
+      expect(res.status, body).toBe(200);
+      expect(res.headers.get("Content-Type"), body).not.toContain("text/event-stream");
+      expect(JSON.parse(body).error).toEqual({ code: -32603, message: "Subscription limit reached" });
+    });
   });
 });
