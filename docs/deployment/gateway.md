@@ -451,7 +451,9 @@ grant leaves the current access token working until it expires.
 token audience).
 
 `/mcp` is served by `@modelcontextprotocol/server` 2.4 through `agents/mcp/server`'s stateless
-handler. `GET /mcp` answers 405; the gateway offers no standalone SSE stream.
+handler. `GET` and `DELETE /mcp` answer 405; the gateway offers no standalone SSE stream.
+A request body over 4 MiB is answered 413 before anything is parsed (the handler's default
+`maxRequestBodySize`; the previous stack had no cap).
 `subscriptions/listen` requests from 2026-07-28 clients are refused for the same
 reason: the gateway is stateless, so it has nothing to push. The server advertises `tools.listChanged: false`, so clients have no reason to ask.
 
@@ -664,9 +666,9 @@ runbook (the top-level config), and staging stays alive as pre-prod.
   to defer (`@hono/node-server`, reached through the old
   `@modelcontextprotocol/sdk`, and an esbuild development-server advisory) are
   gone with that package and a plain `npm audit fix`, which only touched the
-  lockfile. Nothing is deferred. A full `npm audit` still lists dev-tooling
-  advisories whose fix is `--force` (a breaking `@cloudflare/vitest-pool-workers`
-  bump); none ships in the Worker bundle.
+  lockfile. Nothing is deferred. A full `npm audit` still lists advisories in the
+  dev tooling (vitest, wrangler); none ships in the Worker bundle, and clearing them
+  means moving the test toolchain to a new major, which is separate work.
 
 ## What the gateway does not do
 

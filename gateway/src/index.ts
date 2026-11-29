@@ -349,7 +349,8 @@ const apiHandler = {
       allowedOriginHostnames: "*",
       // No subscription streams: the handler and its event bus live for one request, so a subscriptions/listen stream could never deliver anything.
       maxSubscriptions: 0,
-      onerror: (e) => console.error("mcp handler:", e),
+      // The message can echo client input (a mismatched tool name), so it is capped.
+      onerror: (e) => console.error("mcp handler:", e.name, e.message.slice(0, 500)),
     })(request, env, ctx);
   },
 };

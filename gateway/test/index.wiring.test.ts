@@ -870,5 +870,75 @@ describe("OAuth end to end (authorize → token → /mcp → refresh)", () => {
       );
       expect(modern.json.result.capabilities.tools).toEqual({ listChanged: false });
     });
+
+    it("sends read_only: true to core for charter_read and not for charter_call, both carrying the traceparent", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const coreUrl = new URL(env.CHARTER_CORE_URL!).origin;
+      const seen: { body: Record<string, unknown>; traceparent: string | null }[] = [];
+      vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        if (req.url.startsWith(coreUrl)) {
+          seen.push({ body: await req.clone().json(), traceparent: req.headers.get("traceparent") });
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch);
+      const tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+      for (const name of [TOOL_READ_NAME, TOOL_CALL_NAME]) {
+        const r = await rpc(
+          env,
+          tokens.access_token,
+          { method: "tools/call", params: { name, arguments: { verb: "verbs.list" }, _meta: { traceparent: tp } } },
+          AFTER_INIT,
+        );
+        expect(r.status, r.body).toBe(200);
+      }
+      expect(seen).toHaveLength(2);
+      expect(seen[0].body.read_only).toBe(true);
+      expect(seen[1].body).not.toHaveProperty("read_only");
+      expect(seen[1].traceparent).toBe(tp);
+    });
+
+    it("caps what onerror logs: a client-supplied tool name is not echoed at full length", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const MODERN = "2026-07-28";
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = await call(env, "/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokens.access_token}`,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "MCP-Protocol-Version": MODERN,
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": "not-the-body-name",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "x".repeat(100_000),
+              arguments: {},
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": MODERN,
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+        });
+        await res.text();
+        const logged = spy.mock.calls.find((c) => c[0] === "mcp handler:");
+        expect(logged, JSON.stringify(spy.mock.calls).slice(0, 300)).toBeDefined();
+        expect(logged!.map(String).join(" ").length).toBeLessThan(1000);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

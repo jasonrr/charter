@@ -596,14 +596,13 @@ for single tenant.
 requirement charter imposes on adopters, and it does not affect core.
 
 **The 2026-07-28 date is a publication date, not a gate.** The release candidate
-has been *locked since 2026-05-21*; July 28 is when the final text publishes.
-SDKs shipped against the locked RC — TypeScript v2 is two new packages,
+was locked on 2026-05-21 and the final text published on 2026-07-28. SDKs shipped
+against the locked RC — TypeScript v2 is two new packages,
 `@modelcontextprotocol/server` and `@modelcontextprotocol/client`, now released.
 The gateway pins `@modelcontextprotocol/server` 2.4.0 and runs it via
 `agents/mcp/server`'s stateless handler, serving 2025-era `initialize` clients
 (legacy stateless) and 2026-07-28 clients alike.
-So B is not blocked on a freeze — re-diff the published changelog when it lands,
-but build before it.
+So B was never blocked on a freeze.
 
 **Which revision B ships on.** Both. Cloudflare's `agents` stack
 (`createMcpHandler`) accepts the v2 `@modelcontextprotocol/server` package, and
