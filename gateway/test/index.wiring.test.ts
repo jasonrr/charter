@@ -843,5 +843,32 @@ describe("OAuth end to end (authorize → token → /mcp → refresh)", () => {
       expect(res.headers.get("Content-Type"), body).not.toContain("text/event-stream");
       expect(JSON.parse(body).error).toEqual({ code: -32603, message: "Subscription limit reached" });
     });
+
+    it("advertises tools.listChanged false in both eras: the gateway has no stream to announce a change on", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const legacy = await rpc(env, tokens.access_token, {
+        method: "initialize",
+        params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "0" } },
+      });
+      expect(legacy.json.result.capabilities.tools).toEqual({ listChanged: false });
+
+      const MODERN = "2026-07-28";
+      const modern = await rpc(
+        env,
+        tokens.access_token,
+        {
+          method: "server/discover",
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": MODERN,
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        },
+        { "MCP-Protocol-Version": MODERN, "Mcp-Method": "server/discover" },
+      );
+      expect(modern.json.result.capabilities.tools).toEqual({ listChanged: false });
+    });
   });
 });

@@ -230,7 +230,11 @@ export function buildServer(
   // A fresh server per request: the v2 handler takes a factory and calls it per request, so concurrent requests never share one McpServer.
   const server = new McpServer(
     { name: "charter", version: "0.1.0" },
-    env.CHARTER_INSTRUCTIONS ? { instructions: env.CHARTER_INSTRUCTIONS } : undefined,
+    {
+      // The two tools never change and the gateway has no stream to announce a change on.
+      capabilities: { tools: { listChanged: false } },
+      ...(env.CHARTER_INSTRUCTIONS ? { instructions: env.CHARTER_INSTRUCTIONS } : {}),
+    },
   );
 
   // Spec 2026-07-28 documents `traceparent` in `_meta` as the OpenTelemetry

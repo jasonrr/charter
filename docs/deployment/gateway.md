@@ -453,7 +453,7 @@ token audience).
 `/mcp` is served by `@modelcontextprotocol/server` 2.4 through `agents/mcp/server`'s stateless
 handler. `GET /mcp` answers 405; the gateway offers no standalone SSE stream.
 `subscriptions/listen` requests from 2026-07-28 clients are refused for the same
-reason: the gateway is stateless, so it has nothing to push.
+reason: the gateway is stateless, so it has nothing to push. The server advertises `tools.listChanged: false`, so clients have no reason to ask.
 
 ## Staging
 
