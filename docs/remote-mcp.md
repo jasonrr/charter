@@ -596,31 +596,28 @@ for single tenant.
 requirement charter imposes on adopters, and it does not affect core.
 
 **The 2026-07-28 date is a publication date, not a gate.** The release candidate
-has been *locked since 2026-05-21*; July 28 is when the final text publishes.
-Beta SDKs shipped against the locked RC — TypeScript v2 is two new packages,
-`@modelcontextprotocol/server` and `@modelcontextprotocol/client`, both at
-`2.0.0-beta.1` (the v1 `@modelcontextprotocol/sdk` package stays on v1). Serving
-`2026-07-28` is opt-in at the transport wiring, not a side effect of upgrading.
-So B is not blocked on a freeze — re-diff the published changelog when it lands,
-but build before it.
+was locked on 2026-05-21 and the final text published on 2026-07-28. SDKs shipped
+against the locked RC — TypeScript v2 is two new packages,
+`@modelcontextprotocol/server` and `@modelcontextprotocol/client`, now released.
+The gateway pins `@modelcontextprotocol/server` 2.4.0 and runs it via
+`agents/mcp/server`'s stateless handler, serving 2025-era `initialize` clients
+(legacy stateless) and 2026-07-28 clients alike.
+So B was never blocked on a freeze.
 
-**Which revision B ships on — the real question, and it is not ours to force.**
-Cloudflare's `agents` stack (`createMcpHandler`, `OAuthProvider`) documents the
-v1 MCP SDK (`McpServer`, "since 1.26.0"); as of 2026-07-25 there is no published
-evidence it accepts the v2 split packages. Since dual-era negotiation is
-automatic in *both* directions (above), shipping B on **2025-11-25** costs
-nothing: `2026-07-28` clients fall back and keep working. So B targets whatever
-revision the Cloudflare stack speaks on the day it is built, and the
-`2026-07-28` surface (`server/discover`, routable headers, `resultType`,
-`ttlMs`/`cacheScope`, MRTR) arrives with the SDK upgrade rather than being
-hand-rolled. `ponytail:` let the SDK own the transport era; that was the whole
-reason for choosing a maintained SDK in §5.
+**Which revision B ships on.** Both. Cloudflare's `agents` stack
+(`createMcpHandler`) accepts the v2 `@modelcontextprotocol/server` package, and
+dual-era negotiation is automatic in *both* directions (above), so the gateway
+serves 2025-11-25 and 2026-07-28 clients from one handler. The 2026-07-28
+surface (`server/discover`, routable headers, `resultType`,
+`ttlMs`/`cacheScope`, MRTR) comes from the SDK rather than being hand-rolled.
+`ponytail:` let the SDK own the transport era; that was the whole reason for
+choosing a maintained SDK in §5.
 
 **Stateless, no Durable Object.** `createMcpHandler` serves MCP from a plain
 Worker; `McpAgent` (a Durable Object per session) is only needed for per-session
 state or legacy SSE, and the gateway has neither — it holds one credential and
-translates. Construct a fresh `McpServer` per request (SDK ≥1.26.0 guards
-against reconnecting one).
+translates. The v2 handler takes a factory and calls it per
+request, so each request gets a fresh `McpServer`.
 
 In the Cloudflare Containers deployment the Durable Object is only the container's lifecycle handle; it stores no Charter data, and a changed secret starts a new instance under a new name.
 

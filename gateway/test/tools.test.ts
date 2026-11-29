@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   handleTool,
   TOOL_CALL_NAME,
-  TOOL_INPUT_SHAPE,
+  TOOL_INPUT_SCHEMA,
   TOOL_READ_NAME,
 } from "../src/tools.js";
 import type { CoreConfig } from "../src/core.js";
@@ -27,11 +27,11 @@ function fakeFetch(status: number, body: string) {
 
 describe("tool input shape", () => {
   it("accepts a verb with optional args and rejects a missing verb", () => {
-    const schema = TOOL_INPUT_SHAPE;
-    expect(schema.verb.safeParse("verbs.list").success).toBe(true);
-    expect(schema.verb.safeParse(undefined).success).toBe(false);
-    expect(schema.args.safeParse(undefined).success).toBe(true);
-    expect(schema.args.safeParse({ a: 1 }).success).toBe(true);
+    const schema = TOOL_INPUT_SCHEMA;
+    expect(schema.safeParse({ verb: "verbs.list" }).success).toBe(true);
+    expect(schema.safeParse({}).success).toBe(false);
+    expect(schema.safeParse({ verb: "verbs.list", args: { a: 1 } }).success).toBe(true);
+    expect(schema.safeParse({ verb: "verbs.list", args: "nope" }).success).toBe(false);
   });
 });
 

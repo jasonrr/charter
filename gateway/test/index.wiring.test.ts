@@ -17,6 +17,12 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import worker, { type Env } from "../src/index.js";
+import {
+  TOOL_CALL_ANNOTATIONS,
+  TOOL_CALL_NAME,
+  TOOL_READ_ANNOTATIONS,
+  TOOL_READ_NAME,
+} from "../src/tools.js";
 
 const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
@@ -672,5 +678,267 @@ describe("OAuth end to end (authorize → token → /mcp → refresh)", () => {
     expect(
       await resourcesOf(fullEnv({ CHARTER_GATEWAY_URL: "https://other.example.com" })),
     ).toEqual(["https://other.example.com/mcp"]);
+  });
+
+  describe("MCP contracts over HTTP", () => {
+    /** POST one JSON-RPC message to /mcp; returns status, raw body and the parsed JSON-RPC response (null if none). */
+    async function rpc(
+      env: Env,
+      accessToken: string,
+      message: Record<string, unknown>,
+      extraHeaders: Record<string, string> = {},
+    ): Promise<{ status: number; body: string; json: any }> {
+      const res = await call(env, "/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          ...extraHeaders,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...message }),
+      });
+      const body = await res.text();
+      let json: any = null;
+      const ct = res.headers.get("Content-Type") ?? "";
+      if (ct.includes("text/event-stream")) {
+        const data = body.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim());
+        const last = data.filter(Boolean).pop();
+        json = last ? JSON.parse(last) : null;
+      } else if (body) {
+        try {
+          json = JSON.parse(body);
+        } catch {
+          json = null; // e.g. the gateway's own text/plain 401
+        }
+      }
+      return { status: res.status, body, json };
+    }
+
+    const V = "2025-11-25";
+    const AFTER_INIT = { "MCP-Protocol-Version": V };
+
+    it("serves a 2025-11-25 initialize and negotiates that version", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const r = await rpc(env, tokens.access_token, {
+        method: "initialize",
+        params: { protocolVersion: V, capabilities: {}, clientInfo: { name: "e2e", version: "0" } },
+      });
+      expect(r.status, r.body).toBe(200);
+      expect(r.json.result.protocolVersion).toBe(V);
+      expect(r.json.result.serverInfo.name).toBe("charter");
+    });
+
+    it("lists exactly the two charter tools, read first, with their annotations and a verb-required schema", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const r = await rpc(env, tokens.access_token, { method: "tools/list", params: {} }, AFTER_INIT);
+      expect(r.status, r.body).toBe(200);
+      const tools = r.json.result.tools as any[];
+      expect(tools.map((t) => t.name)).toEqual([TOOL_READ_NAME, TOOL_CALL_NAME]);
+      expect(tools[0].annotations).toEqual(TOOL_READ_ANNOTATIONS);
+      expect(tools[1].annotations).toEqual(TOOL_CALL_ANNOTATIONS);
+      for (const t of tools) {
+        expect(t.inputSchema.type).toBe("object");
+        expect(t.inputSchema.required).toEqual(["verb"]);
+        expect(t.inputSchema.properties.verb.type).toBe("string");
+        expect(t.inputSchema.properties.args.type).toBe("object");
+      }
+    });
+
+    it("carries _meta.traceparent and the actor token to core on a tool call, and returns core's body", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const coreUrl = new URL(env.CHARTER_CORE_URL!).origin;
+      const seen: Request[] = [];
+      vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        if (req.url.startsWith(coreUrl)) seen.push(req.clone());
+        return new Response(JSON.stringify({ ok: true, verbs: ["verbs.list"] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch);
+      const tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+      const r = await rpc(
+        env,
+        tokens.access_token,
+        {
+          method: "tools/call",
+          params: { name: TOOL_READ_NAME, arguments: { verb: "verbs.list" }, _meta: { traceparent: tp } },
+        },
+        AFTER_INIT,
+      );
+      expect(r.status, r.body).toBe(200);
+      expect(r.json.result.isError).toBe(false);
+      expect(r.json.result.content[0].text).toContain("verbs.list");
+      expect(seen).toHaveLength(1);
+      expect(seen[0].headers.get("traceparent")).toBe(tp);
+      expect(seen[0].headers.get("X-Actor-Token")).toBeTruthy();
+    });
+
+    // The test origin is a custom domain (charter-gateway.example.com), like prod. On
+    // workers.dev the v2 handler would allow the host's own origin anyway, so staging
+    // can't catch an Origin regression; this test is the only thing that does.
+    it("accepts a request carrying Origin: https://claude.ai on a custom domain", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const r = await rpc(env, tokens.access_token, { method: "tools/list", params: {} }, {
+        ...AFTER_INIT,
+        Origin: "https://claude.ai",
+      });
+      expect(r.status, r.body).toBe(200);
+    });
+
+    it("answers GET /mcp with 405: the stateless handler offers no standalone SSE stream", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const res = await call(env, "/mcp", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${tokens.access_token}`, Accept: "text/event-stream", ...AFTER_INIT },
+      });
+      await res.text();
+      expect(res.status).toBe(405);
+    });
+
+    it("refuses a 2026-07-28 subscriptions/listen in-band: the per-request handler has no bus to deliver from", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const MODERN = "2026-07-28";
+      const res = await call(env, "/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tokens.access_token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": MODERN,
+          "Mcp-Method": "subscriptions/listen",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "subscriptions/listen",
+          params: {
+            notifications: { toolsListChanged: true },
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": MODERN,
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+      // An open stream never ends, so read it with a timer and cancel rather than hang the suite.
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let body = "";
+      const timer = setTimeout(() => void reader.cancel(), 1000);
+      try {
+        for (let r = await reader.read(); !r.done; r = await reader.read()) body += decoder.decode(r.value);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!body) body = "<stream still open>";
+      expect(res.status, body).toBe(200);
+      expect(res.headers.get("Content-Type"), body).not.toContain("text/event-stream");
+      expect(JSON.parse(body).error).toEqual({ code: -32603, message: "Subscription limit reached" });
+    });
+
+    it("advertises tools.listChanged false in both eras: the gateway has no stream to announce a change on", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const legacy = await rpc(env, tokens.access_token, {
+        method: "initialize",
+        params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "0" } },
+      });
+      expect(legacy.json.result.capabilities.tools).toEqual({ listChanged: false });
+
+      const MODERN = "2026-07-28";
+      const modern = await rpc(
+        env,
+        tokens.access_token,
+        {
+          method: "server/discover",
+          params: {
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": MODERN,
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        },
+        { "MCP-Protocol-Version": MODERN, "Mcp-Method": "server/discover" },
+      );
+      expect(modern.json.result.capabilities.tools).toEqual({ listChanged: false });
+    });
+
+    it("sends read_only: true to core for charter_read and not for charter_call, both carrying the traceparent", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const coreUrl = new URL(env.CHARTER_CORE_URL!).origin;
+      const seen: { body: Record<string, unknown>; traceparent: string | null }[] = [];
+      vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        if (req.url.startsWith(coreUrl)) {
+          seen.push({ body: await req.clone().json(), traceparent: req.headers.get("traceparent") });
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch);
+      const tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+      for (const name of [TOOL_READ_NAME, TOOL_CALL_NAME]) {
+        const r = await rpc(
+          env,
+          tokens.access_token,
+          { method: "tools/call", params: { name, arguments: { verb: "verbs.list" }, _meta: { traceparent: tp } } },
+          AFTER_INIT,
+        );
+        expect(r.status, r.body).toBe(200);
+      }
+      expect(seen).toHaveLength(2);
+      expect(seen[0].body.read_only).toBe(true);
+      expect(seen[1].body).not.toHaveProperty("read_only");
+      expect(seen[1].traceparent).toBe(tp);
+    });
+
+    it("caps what onerror logs: a client-supplied tool name is not echoed at full length", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const MODERN = "2026-07-28";
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = await call(env, "/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokens.access_token}`,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "MCP-Protocol-Version": MODERN,
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": "not-the-body-name",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "x".repeat(100_000),
+              arguments: {},
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": MODERN,
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+        });
+        await res.text();
+        const logged = spy.mock.calls.find((c) => c[0] === "mcp handler:");
+        expect(logged, JSON.stringify(spy.mock.calls).slice(0, 300)).toBeDefined();
+        expect(logged!.map(String).join(" ").length).toBeLessThan(1000);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

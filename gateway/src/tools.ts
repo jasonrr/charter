@@ -14,17 +14,17 @@
  *  - args_path / out_path: they read and write the CLIENT's disk. A remote
  *    server cannot. Large payloads move by reference instead (§4.5).
  */
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { callCore, type CoreConfig } from "./core.js";
 
 export const TOOL_READ_NAME = "charter_read";
 export const TOOL_CALL_NAME = "charter_call";
 
-export const TOOL_INPUT_SHAPE = {
+export const TOOL_INPUT_SCHEMA = z.object({
   verb: z.string().describe("e.g. verbs.list or data.warehouse.query"),
-  args: z.record(z.unknown()).optional().describe("verb arguments (default {})"),
-};
+  args: z.record(z.string(), z.unknown()).optional().describe("verb arguments (default {})"),
+});
 
 export const TOOL_READ_DESCRIPTION =
   "READ-ONLY view of your data — use this (NOT charter_call) for ANY data " +

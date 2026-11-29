@@ -450,6 +450,13 @@ grant leaves the current access token working until it expires.
 `/call`, but `/mcp` there answers `401 invalid_token` (1.x checks the request origin against the
 token audience).
 
+`/mcp` is served by `@modelcontextprotocol/server` 2.4 through `agents/mcp/server`'s stateless
+handler. `GET` and `DELETE /mcp` answer 405; the gateway offers no standalone SSE stream.
+A request body over 4 MiB is answered 413 before anything is parsed (the handler's default
+`maxRequestBodySize`; the previous stack had no cap).
+`subscriptions/listen` requests from 2026-07-28 clients are refused for the same
+reason: the gateway is stateless, so it has nothing to push. The server advertises `tools.listChanged: false`, so clients have no reason to ask.
+
 ## Staging
 
 A staging gateway is a fully parallel deployment — Worker
@@ -655,18 +662,13 @@ runbook (the top-level config), and staging stays alive as pre-prod.
   Verifying section's curls remain worth running on every deploy: they check
   the *deployed* Worker and its config, which no test of the source can.
 
-- **Five moderate `npm audit` advisories are knowingly deferred**, all one
-  root cause: a Windows path-traversal issue in `@hono/node-server` (used only
-  by the MCP SDK's optional Node transport), reached transitively by
-  `@modelcontextprotocol/sdk` → `agents` → `@cloudflare/ai-chat` /
-  `@cloudflare/codemode`. `npm audit fix --force` "fixes" it by downgrading
-  `@modelcontextprotocol/sdk` to `1.24.3`, which reintroduces a *high*-severity
-  advisory the current version already fixed — a strictly worse trade. No
-  version selection clears both at once, and the vulnerable code path
-  (`serve-static`'s Windows file serving) is dead weight for a Cloudflare
-  Worker: it is absent from the built bundle (verified — `wrangler deploy
-  --dry-run`'s output contains no reference to it). Leave it; don't let a
-  future `npm audit fix --force` regress the SDK to "solve" this.
+- **`npm audit --omit=dev` reports no advisories.** The ones this section used
+  to defer (`@hono/node-server`, reached through the old
+  `@modelcontextprotocol/sdk`, and an esbuild development-server advisory) are
+  gone with that package and a plain `npm audit fix`, which only touched the
+  lockfile. Nothing is deferred. A full `npm audit` still lists advisories in the
+  dev tooling (vitest, wrangler); none ships in the Worker bundle, and clearing them
+  means moving the test toolchain to a new major, which is separate work.
 
 ## What the gateway does not do
 

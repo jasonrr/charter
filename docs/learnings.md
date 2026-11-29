@@ -41,3 +41,15 @@
 - Library upgrade plans that list "tests expected to fail before the bump" → also predict tests for new error handling; the CIMD local-400 test failed on 0.10.3 unannounced.
 - A provider that binds tokens to a configured resource, given a placeholder when config is invalid → refresh 4xx makes clients discard tokens and can permanently rebind resource-less grants; with no usable config, 5xx the provider routes instead of running a stand-in.
 - Library 1.x audience check compares the request origin, not just the resource → multi-host deploys (extra origins, wrangler dev loopback) lose /mcp; check request-origin coupling before pinning one resource.
+
+## mcp-sdk-v2 (PR #17, 2026-11-29)
+
+- A plan that accepts "GET answers 405, so no SSE stream" after reading only the legacy leg of a dual-era handler → the modern era reached the same stream by POST (`subscriptions/listen`). When a library serves two protocol eras, check each accepted behaviour change against both.
+- A docs step verified by an `rg` for the old package names → it passes while whole paragraphs still describe the old stack in other words. Have the implementer read the section, not grep it.
+- A probe that reports only "tests pass, tsc clean, npm audit" → it missed that a non-optional peer (`agents` → vite) left the lockfile in a state where `npm ls` fails. Add `npm ls` to the probe for any dependency swap.
+- Refusing a request a client makes because of a capability the server still advertises → the real client retried the refusal four times per connection, which no hand-written test showed. Turn off the advertisement, not just the endpoint, and watch a real client in the tail before calling a transport fix done.
+- A cleanup step written for dynamic client registration ("delete the `client:` key") → claude.ai uses a client ID metadata document and leaves a grant and token keys, no client row. Write OAuth cleanup in terms of the grant.
+- An "accepted behaviour changes" list built from the library's changelog and options doc → review still found two more by request (body cap 413, DELETE 405). For a transport swap, probe every HTTP method and a body-size edge against old and new before writing the list.
+- Two tools that differ only by a name constant passed to one shared function → swapping the constants kept the suite green, although one tool promises read-only. When a rewrite touches such lines, assert the distinguishing effect at the downstream boundary.
+- A log line added to make failures visible, fed an error whose message echoes request fields → an unbounded client-controlled log write. Cap anything logged from a library error at a trust boundary.
+- Parallel reviewers on one working tree, with briefs that invite source mutations and a reinstall → they would break each other's test runs. Give each a private copy, or forbid in-place edits in the brief from the start.
