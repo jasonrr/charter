@@ -12,8 +12,8 @@
  * state of its own; the only state is the OAuth grant, which
  * @cloudflare/workers-oauth-provider persists (encrypted) in KV.
  */
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { createMcpHandler } from "agents/mcp";
+import { McpServer } from "@modelcontextprotocol/server";
+import { createMcpHandler } from "agents/mcp/server";
 import OAuthProvider, {
   CimdFetchError,
   type AuthRequest,
@@ -37,7 +37,7 @@ import {
   TOOL_CALL_ANNOTATIONS,
   TOOL_CALL_DESCRIPTION,
   TOOL_CALL_NAME,
-  TOOL_INPUT_SHAPE,
+  TOOL_INPUT_SCHEMA,
   TOOL_READ_ANNOTATIONS,
   TOOL_READ_DESCRIPTION,
   TOOL_READ_NAME,
@@ -227,7 +227,7 @@ export function buildServer(
   actorToken: string,
   coreFetchFn: typeof fetch = fetch,
 ): McpServer {
-  // A fresh server per request: the SDK (>=1.26.0) refuses to reconnect one.
+  // A fresh server per request: the v2 handler takes a factory and calls it per request, so concurrent requests never share one McpServer.
   const server = new McpServer(
     { name: "charter", version: "0.1.0" },
     env.CHARTER_INSTRUCTIONS ? { instructions: env.CHARTER_INSTRUCTIONS } : undefined,
@@ -256,19 +256,19 @@ export function buildServer(
     TOOL_READ_NAME,
     {
       description: TOOL_READ_DESCRIPTION,
-      inputSchema: TOOL_INPUT_SHAPE,
+      inputSchema: TOOL_INPUT_SCHEMA,
       annotations: TOOL_READ_ANNOTATIONS,
     },
-    (a, extra) => run(TOOL_READ_NAME, a, extra._meta),
+    (a, ctx) => run(TOOL_READ_NAME, a, ctx.mcpReq._meta),
   );
   server.registerTool(
     TOOL_CALL_NAME,
     {
       description: TOOL_CALL_DESCRIPTION,
-      inputSchema: TOOL_INPUT_SHAPE,
+      inputSchema: TOOL_INPUT_SCHEMA,
       annotations: TOOL_CALL_ANNOTATIONS,
     },
-    (a, extra) => run(TOOL_CALL_NAME, a, extra._meta),
+    (a, ctx) => run(TOOL_CALL_NAME, a, ctx.mcpReq._meta),
   );
 
   return server;
@@ -332,11 +332,18 @@ const apiHandler = {
       return unauthorized();
     }
 
-    return createMcpHandler(buildServer(env, actorToken, await coreFetch(env)), { route: "/mcp" })(
-      request,
-      env,
-      ctx,
-    );
+    const coreFetchFn = await coreFetch(env);
+    // ponytail: the handler is built per request because the factory closes over
+    // this request's actor token. agents documents a module-scope handler; move to
+    // one if per-request construction ever shows up in CPU time.
+    return createMcpHandler(() => buildServer(env, actorToken, coreFetchFn), {
+      route: "/mcp",
+      // No Origin check, as on agents 0.4.0. /mcp is authenticated by a bearer
+      // token the client attaches explicitly, which a cross-site page cannot make
+      // a browser send, so an Origin allowlist protects nothing here. Without
+      // this, the v2 handler 403s every browser-origin request on a custom domain.
+      allowedOriginHostnames: "*",
+    })(request, env, ctx);
   },
 };
 

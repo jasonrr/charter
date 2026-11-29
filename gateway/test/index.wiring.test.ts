@@ -790,5 +790,16 @@ describe("OAuth end to end (authorize → token → /mcp → refresh)", () => {
       });
       expect(r.status, r.body).toBe(200);
     });
+
+    it("answers GET /mcp with 405: the stateless handler offers no standalone SSE stream", async () => {
+      const env = fullEnv();
+      const { tokens } = await signIn(env);
+      const res = await call(env, "/mcp", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${tokens.access_token}`, Accept: "text/event-stream", ...AFTER_INIT },
+      });
+      await res.text();
+      expect(res.status).toBe(405);
+    });
   });
 });

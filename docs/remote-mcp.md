@@ -599,8 +599,9 @@ requirement charter imposes on adopters, and it does not affect core.
 has been *locked since 2026-05-21*; July 28 is when the final text publishes.
 Beta SDKs shipped against the locked RC — TypeScript v2 is two new packages,
 `@modelcontextprotocol/server` and `@modelcontextprotocol/client`, both at
-`2.0.0-beta.1` (the v1 `@modelcontextprotocol/sdk` package stays on v1). Serving
-`2026-07-28` is opt-in at the transport wiring, not a side effect of upgrading.
+`2.0.0-beta.1`. The gateway runs `@modelcontextprotocol/server` 2.4 via
+`agents/mcp/server`'s stateless handler, serving 2025-era `initialize` clients
+(legacy stateless) and 2026-07-28 clients alike.
 So B is not blocked on a freeze — re-diff the published changelog when it lands,
 but build before it.
 
