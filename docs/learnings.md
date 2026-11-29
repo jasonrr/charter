@@ -48,3 +48,4 @@
 - A docs step verified by an `rg` for the old package names → it passes while whole paragraphs still describe the old stack in other words. Have the implementer read the section, not grep it.
 - A probe that reports only "tests pass, tsc clean, npm audit" → it missed that a non-optional peer (`agents` → vite) left the lockfile in a state where `npm ls` fails. Add `npm ls` to the probe for any dependency swap.
 - Refusing a request a client makes because of a capability the server still advertises → the real client retried the refusal four times per connection, which no hand-written test showed. Turn off the advertisement, not just the endpoint, and watch a real client in the tail before calling a transport fix done.
+- A cleanup step written for dynamic client registration ("delete the `client:` key") → claude.ai uses a client ID metadata document and leaves a grant and token keys, no client row. Write OAuth cleanup in terms of the grant.
