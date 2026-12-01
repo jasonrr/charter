@@ -155,6 +155,7 @@ is charter vocabulary because it carries meaning — see §2.5.)*
 - Both paths coexist. An API key still wins when present (headless keeps working
   and can still layer an actor on top). The require_actor gate is irrelevant on
   the OAuth path — the caller *is* the actor.
+- A delegate key is the one exception to "the key's list alone decides": a key whose record carries `on_behalf` may name a person in the body field `on_behalf_of`, and that call needs both the key's `on_behalf` list and the person's grant. See "Delegate keys" in docs/INSTALL.md. Core refuses the field from a signed-in human (`403 on_behalf_not_permitted`); the gateway forwards a body as it is and does not strip it.
 - **Therefore the gateway sends `X-API-Key` and `X-Actor-Token` never together,
   and on a human's call sends no key at all.** This is the implication the
   clause above carries and the earlier text left unsaid, at the cost of the

@@ -93,6 +93,21 @@ needs a grant instead — see `docs/deployment/grants.md` for creating the
 `charter-grants` secret; without it, an OAuth'd human with no key gets
 `unauthorized` (401).
 
+### Delegate keys: acting on behalf of a person
+
+A machine caller that serves several people through one key, such as an agent in a chat channel, can name the person each call is for. Mint the key with a second list:
+
+    charter keys mint --name chat-agent --allow "data.*.read" --on-behalf-allow "data.*,content.*.draft*"
+
+The stored record gains `"on_behalf": {"allow": [...]}`. Such a key may send `"on_behalf_of": "<email>"` in the call body. Charter then runs the verb only if **both** the key's `on_behalf` list and that person's own grant allow it, uses that person's connected provider accounts, and writes their email in the audit row's `on_behalf_of` (the `actor` column keeps the key's name).
+
+- A call with no `on_behalf_of` runs under the key's plain `--allow` list, as before.
+- The email must be in the allowed domain and the person must hold a grant: otherwise `400 on_behalf_invalid` or `403 on_behalf_no_grant`.
+- `on_behalf_of` from a key without `on_behalf`, or from a signed-in human, is `403 on_behalf_not_permitted`. It is refused, never ignored.
+- `on_behalf_of` together with `X-Actor-Token` is `400 on_behalf_conflict`.
+
+**Charter does not verify this identity.** The key holder asserts it. Whoever holds a delegate key can act as any granted person, within the `on_behalf` list. So: keep that list narrow, leave out anything you would not want run unattended, set the field in code from an identity your caller has verified itself (never from model or user text), and keep the key off machines people share.
+
 ## Step 5: Verify the engine (agent-executable)
 
 Start the engine:
