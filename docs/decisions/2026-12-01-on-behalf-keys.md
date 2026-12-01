@@ -30,3 +30,7 @@ Trust statement, to be written in the docs: the identity is asserted by the key 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 8288d34 — deviation: none — parked: none
