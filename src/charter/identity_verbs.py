@@ -12,7 +12,8 @@ from charter import identity_context
 
 def whoami(body, caller):
     """Show your caller name, verified actor, effective scopes, and credential mode.
-    Any authenticated caller may call this; it reveals only what the caller already knows."""
+    Any authenticated caller may call this; it reveals only what the caller already knows.
+    On a call a delegate key makes on behalf of a person, a verb must match both scopes and scopes_also."""
     ctx = identity_context.current()
     actor = ctx["actor"] if ctx else None
     # actor_mode, NOT credential_mode. It used to be the latter, with the value
@@ -23,8 +24,11 @@ def whoami(body, caller):
     # the upstream?" with a confident-looking yes, for a value that only ever
     # described charter's own sign-in. Whether an upstream grant exists is a
     # question only the owning pack can answer (e.g. identity.hs.status).
-    return {"caller": caller["name"],
-            "actor": actor,
-            "is_human": actor is not None,
-            "scopes": caller["allow"],
-            "actor_mode": "actor" if actor else "anonymous"}
+    out = {"caller": caller["name"],
+           "actor": actor,
+           "is_human": actor is not None,
+           "scopes": caller["allow"],
+           "actor_mode": "actor" if actor else "anonymous"}
+    if "also" in caller:
+        out["scopes_also"] = caller["also"]
+    return out

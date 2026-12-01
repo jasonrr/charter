@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import functions_framework
 
-from charter.auth import identify, identify_by_actor, allowed, reload as reload_keys
+from charter.auth import identify, identify_by_actor, allowed, on_behalf_email, reload as reload_keys
 from charter.grants import grants_for, reload as reload_grants
 from charter.audit import begin_trace, record
 from charter.errors import VerbError
@@ -216,8 +216,32 @@ def bridge(request):
                    rid=rid)
     if caller is None:
         return _json({"ok": False, "error": "unauthorized", "request_id": rid}, 401)
+    # A delegate key naming the person this call is for. The identity is the key
+    # holder's assertion, not verified here, so three things hold: only a key
+    # whose record carries `on_behalf` may assert one; the verb must pass BOTH
+    # that key's on_behalf list and the person's own grant; and from any other
+    # caller the field is refused rather than ignored, so nobody can believe a
+    # call ran as a person when it ran under some other scope.
+    delegated = None
+    if "on_behalf_of" in body:            # presence, not truthiness: an explicit null is a caller bug, refused below
+        def _refuse(code, status, person=None):
+            # Target dropped, the raw field never recorded, the verb bounded: all caller text.
+            record(caller, _bounded_verb(verb), None, code, rid=rid, on_behalf_of=person)
+            return _json({"ok": False, "verb": verb, "error": code, "request_id": rid}, status)
+        if not from_key or caller.get("on_behalf_allow") is None:
+            return _refuse("on_behalf_not_permitted", 403)
+        if request.headers.get("X-Actor-Token"):
+            return _refuse("on_behalf_conflict", 400)
+        delegated = on_behalf_email(body.get("on_behalf_of"))
+        if delegated is None:
+            return _refuse("on_behalf_invalid", 400)
+        person_allow = grants_for(delegated)
+        if person_allow is None:
+            return _refuse("on_behalf_no_grant", 403, person=delegated)
+        # A new record: `caller` came from the process-wide key map's lookup.
+        caller = {**caller, "allow": list(caller["on_behalf_allow"]), "also": person_allow}
     if not _can(caller, verb):
-        record(caller, verb, None, "denied", rid=rid)
+        record(caller, verb, None, "denied", rid=rid, on_behalf_of=delegated)
         return _json(_with_hint({"ok": False, "error": "denied", "request_id": rid}, verb), 403)
     try:
         actor = actor_email(request)     # None when absent; raises VerbError when present-but-bad
@@ -225,12 +249,14 @@ def bridge(request):
         record(caller, verb, target, e.code, rid=rid, detail=e.detail)
         return _json({"ok": False, "verb": verb, "error": e.code, "detail": e.detail,
                       "request_id": rid}, e.status)
+    if delegated:
+        actor = delegated              # no token on this path: on_behalf_conflict refused one above
     if caller.get("require_actor") and not actor and verb not in _ACTOR_EXEMPT:
         record(caller, verb, target, "actor_required", rid=rid)
         return _json({"ok": False, "verb": verb, "error": "actor_required",
                       "detail": "Sign in first: call your identity provider login tool, then retry.",
                       "request_id": rid}, 401)
-    if from_key and actor and grants_for(actor) is not None:
+    if from_key and actor and not delegated and grants_for(actor) is not None:
         # The key's allow-list governs this call (identify() wins), yet the
         # verified human it is layered on holds their own grant. Legitimate
         # for headless key+actor -- but the same precedence once made grants
