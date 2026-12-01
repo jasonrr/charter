@@ -36,3 +36,4 @@ None.
 - T1 commit 8288d34 — deviation: none — parked: none
 - T2 commit 3243c0a — deviation: none — parked: none
 - T3 commit 162cf8a — deviation: none — parked: none
+- review — deviation: INSTALL.md gained three sentences the plan did not have (no delegate key for the gateway or any front end that forwards model-chosen arguments; verbs.list and improve.report are open to a delegate key whatever its list; grant keys must be lower-case), from the branch review's p2 and two p3 findings — parked: none

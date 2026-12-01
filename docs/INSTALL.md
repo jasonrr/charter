@@ -106,7 +106,9 @@ The stored record gains `"on_behalf": {"allow": [...]}`. Such a key may send `"o
 - `on_behalf_of` from a key without `on_behalf`, or from a signed-in human, is `403 on_behalf_not_permitted`. It is refused, never ignored.
 - `on_behalf_of` together with `X-Actor-Token` is `400 on_behalf_conflict`.
 
-**Charter does not verify this identity.** The key holder asserts it. Whoever holds a delegate key can act as any granted person, within the `on_behalf` list. So: keep that list narrow, leave out anything you would not want run unattended, set the field in code from an identity your caller has verified itself (never from model or user text), and keep the key off machines people share.
+**Charter does not verify this identity.** The key holder asserts it. Whoever holds a delegate key can act as any granted person, within the `on_behalf` list. So: keep that list narrow, leave out anything you would not want run unattended, set the field in code from an identity your caller has verified itself (never from model or user text), and keep the key off machines people share. Never give a delegate key to the MCP gateway, or to any front end that forwards arguments a model or a user chose: the gateway passes a call's arguments through as they are, so `on_behalf_of` in them would be honoured.
+
+Two details. `verbs.list` and `improve.report` are open to every caller, so a delegate key can call them for any granted person whatever its `on_behalf` list says. And the email is lower-cased before the grant lookup, so grant entries must be keyed by lower-case email (a mixed-case key never matches and the call is refused).
 
 ## Step 5: Verify the engine (agent-executable)
 
