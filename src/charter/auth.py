@@ -14,11 +14,13 @@ shared with the grants map.
 """
 import hashlib
 import logging
+import re
 from fnmatch import fnmatchcase
 
 from charter.secret_map import SecretMap, allow_list
 from charter.actor_auth import actor_email
 from charter.grants import grants_for
+from charter.settings import get_settings
 
 _MAP = SecretMap("charter keys", "keys_secret_name", "charter_keys", "keys")
 
@@ -60,9 +62,13 @@ def identify(request):
         logging.error("charter keys: entry %s has no usable name -- fail-closed",
                       digest)
         return None
+    on_behalf = rec.get("on_behalf")
+    on_behalf_allow = (None if on_behalf is None
+                       else allow_list(on_behalf, "charter keys on_behalf", digest))
     return {"name": name, "interface": rec.get("interface", "unknown"),
             "allow": allow,           # already a copy; see secret_map.allow_list
-            "require_actor": bool(rec.get("require_actor"))}
+            "require_actor": bool(rec.get("require_actor")),
+            "on_behalf_allow": on_behalf_allow}
 
 
 def allowed(caller, verb):
@@ -73,22 +79,51 @@ def allowed(caller, verb):
     everything; an exact name (no glob chars) matches only itself. Like AWS IAM, a
     "*" spans dots — so "content.*" grants all of content including publish, and a
     draft-only grant must be written "content.*.draft*" (anchored by the literal
-    ".draft", which no publish verb contains).
+    ".draft", which no publish verb contains). When the caller record carries
+    "also" (a second allow-list), the verb must match both lists.
     """
     def _match(p):
         if p.endswith("."):
             p += "*"
         return fnmatchcase(verb, p)
-    allow = caller["allow"]
-    # Fail closed on a malformed allow-list rather than matching through it. Both
-    # maps are hand-edited secrets: a JSON string would match per-character (any
-    # "*" grants everything) and a non-string element raises out of _match --
-    # this call sits outside bridge()'s try block, so that is a bare 500.
-    if not isinstance(allow, list) or not all(isinstance(p, str) for p in allow):
-        logging.error("charter auth: malformed allow-list for %s -- fail-closed",
-                      caller.get("name"))
+
+    def _granted(allow):
+        # Fail closed on a malformed allow-list rather than matching through it. Both
+        # maps are hand-edited secrets: a JSON string would match per-character (any
+        # "*" grants everything) and a non-string element raises out of _match --
+        # this call sits outside bridge()'s try block, so that is a bare 500.
+        if not isinstance(allow, list) or not all(isinstance(p, str) for p in allow):
+            logging.error("charter auth: malformed allow-list for %s -- fail-closed",
+                          caller.get("name"))
+            return False
+        return any(_match(p) for p in allow)
+
+    if not _granted(caller["allow"]):
         return False
-    return any(_match(p) for p in allow)
+    # "also" is set only by the dispatcher, for a call a delegate key makes on
+    # behalf of a person: "allow" is then the key's on_behalf list and "also"
+    # the person's grant, and the verb needs both.
+    return "also" not in caller or _granted(caller["also"])
+
+
+_EMAIL_LOCAL = re.compile(r"[a-z0-9._%+-]+")
+
+
+def on_behalf_email(value):
+    """The lower-cased allowed-domain email in `value`, or None if it is not one.
+
+    For a delegate key's `on_behalf_of` body field, which is caller text: the
+    domain must be exactly the configured one (settings anchors it with a
+    leading "@"), the local part a plain address token, and nothing else --
+    no whitespace, no display name, no second "@".
+    """
+    if not isinstance(value, str) or len(value) > 254 or not value.isascii():
+        return None                      # ASCII first: lower() folds some non-ASCII letters into ASCII ones
+    email = value.lower()
+    domain = get_settings().allowed_domain.lower()
+    if len(domain) < 2 or not email.endswith(domain):
+        return None
+    return email if _EMAIL_LOCAL.fullmatch(email[:-len(domain)]) else None
 
 
 def identify_by_actor(request):

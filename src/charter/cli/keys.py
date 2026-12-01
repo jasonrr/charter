@@ -8,9 +8,11 @@ JSON fragment for env config.
 Usage:
     charter keys list
     charter keys add --name <name> --interface <iface> --allow <glob1,glob2>
+        [--on-behalf-allow <globs>]
     charter keys rotate --name <name>
     charter keys revoke --name <name>
     charter keys mint --name <name> [--interface <iface>] [--allow <globs>]
+        [--on-behalf-allow <globs>]
 """
 import argparse
 import hashlib
@@ -27,6 +29,8 @@ from charter import d1
 from charter.settings import get_settings
 
 _CF_VARS = ("CF_ACCOUNT_ID", "CF_D1_DATABASE_ID", "CF_API_TOKEN")
+OB_HELP = ("Comma-separated globs. Makes this a delegate key: it may send on_behalf_of=<email>, "
+           "and such a call needs both this list and that person's grant")
 
 
 def _sm_client():
@@ -119,7 +123,7 @@ def _sha256(key):
     return "sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-def _add(name, interface, allow, require_actor=False):
+def _add(name, interface, allow, require_actor=False, on_behalf_allow=None):
     keys = _fetch_keys(create=True)
     key = _generate_key()
     digest = _sha256(key)
@@ -129,6 +133,8 @@ def _add(name, interface, allow, require_actor=False):
         "allow": allow,
         "require_actor": require_actor,
     }
+    if on_behalf_allow is not None:
+        keys[digest]["on_behalf"] = {"allow": on_behalf_allow}
     _store_keys(keys)
     print(f"Added key for {name} (digest: {digest})")
     print(f"  Key (save this — it will not be shown again): {key}")
@@ -176,10 +182,14 @@ def _revoke(name=None, digest=None):
 def _list():
     keys = _fetch_keys()
     for digest, rec in keys.items():
-        print(f"{digest}: {rec['name']} ({rec.get('interface', 'unknown')}) allow={rec['allow']}")
+        line = f"{digest}: {rec['name']} ({rec.get('interface', 'unknown')}) allow={rec['allow']}"
+        ob = rec.get("on_behalf")
+        if isinstance(ob, dict) and "allow" in ob:
+            line += f" on_behalf={ob['allow']}"
+        print(line)
 
 
-def _mint(name, interface="api", allow=None, require_actor=False):
+def _mint(name, interface="api", allow=None, require_actor=False, on_behalf_allow=None):
     """Offline mint: print a random key and the sha256 JSON fragment for env config."""
     key = _generate_key()
     digest = _sha256(key)
@@ -191,6 +201,8 @@ def _mint(name, interface="api", allow=None, require_actor=False):
             "require_actor": require_actor,
         }
     }
+    if on_behalf_allow is not None:
+        fragment[digest]["on_behalf"] = {"allow": on_behalf_allow}
     # Offline: read the secret-name hint from env directly, never get_settings()
     # (which requires GCP_PROJECT et al.) — mint must work before Step 3 config.
     secret_name = os.environ.get("KEYS_SECRET_NAME", "charter-keys")
@@ -216,7 +228,10 @@ def main(argv=None):
     add_cmd.add_argument("--interface", default="api")
     add_cmd.add_argument("--allow", required=True, help="Comma-separated glob patterns")
     add_cmd.add_argument("--require-actor", action="store_true")
-    add_cmd.set_defaults(func=lambda a: _add(a.name, a.interface, a.allow.split(","), a.require_actor))
+    add_cmd.add_argument("--on-behalf-allow", default=None, help=OB_HELP)
+    add_cmd.set_defaults(
+        func=lambda a: _add(a.name, a.interface, a.allow.split(","), a.require_actor,
+                            a.on_behalf_allow.split(",") if a.on_behalf_allow is not None else None))
 
     rotate_cmd = keys_sub.add_parser("rotate", help="Rotate a key")
     rotate_cmd.add_argument("--name", required=True)
@@ -235,8 +250,10 @@ def main(argv=None):
     mint_cmd.add_argument("--allow", required=True, help="Comma-separated glob patterns")
     mint_cmd.add_argument("--require-actor", action="store_true",
                           help="Key rejects calls until a human actor signs in (except verbs.list)")
+    mint_cmd.add_argument("--on-behalf-allow", default=None, help=OB_HELP)
     mint_cmd.set_defaults(
-        func=lambda a: _mint(a.name, a.interface, a.allow.split(","), a.require_actor))
+        func=lambda a: _mint(a.name, a.interface, a.allow.split(","), a.require_actor,
+                             a.on_behalf_allow.split(",") if a.on_behalf_allow is not None else None))
 
     args = parser.parse_args(argv)
     run(args.func, args)

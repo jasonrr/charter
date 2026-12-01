@@ -209,4 +209,4 @@ def test_identify_still_accepts_a_well_formed_record(monkeypatch):
     assert _identify_with_key_record(
         monkeypatch, {"name": "cron", "interface": "cron", "allow": ["sync.*"]}
     ) == {"name": "cron", "interface": "cron", "allow": ["sync.*"],
-          "require_actor": False}
+          "require_actor": False, "on_behalf_allow": None}

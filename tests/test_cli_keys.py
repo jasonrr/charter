@@ -168,3 +168,50 @@ def test_grants_push_validates_then_writes_the_row(tmp_path, monkeypatch, capsys
     assert store["grants"] == {"a@example.com": {"allow": ["verbs.*"]}}
     grants.main(["show"])
     assert json.loads(capsys.readouterr().out) == store["grants"]
+
+
+def test_add_with_on_behalf_allow_stores_the_field(monkeypatch):
+    fake = _FakeSM()
+    _env(monkeypatch, fake)
+    keys.main(["keys", "add", "--name", "agent", "--allow", "data.read",
+               "--on-behalf-allow", "data.*,content.*"])
+    rec = next(iter(fake.added[0][1].values()))
+    assert rec["allow"] == ["data.read"]
+    assert rec["on_behalf"] == {"allow": ["data.*", "content.*"]}
+
+
+def test_add_without_on_behalf_allow_stores_no_field(monkeypatch):
+    fake = _FakeSM()
+    _env(monkeypatch, fake)
+    keys.main(["keys", "add", "--name", "ci", "--allow", "data.read"])
+    assert "on_behalf" not in next(iter(fake.added[0][1].values()))
+
+
+def test_mint_prints_on_behalf_in_the_fragment(capsys):
+    keys.main(["keys", "mint", "--name", "agent", "--allow", "data.read",
+               "--on-behalf-allow", "data.*"])
+    out = capsys.readouterr().out
+    fragment = json.loads(out[out.index("{"):])
+    assert next(iter(fragment.values()))["on_behalf"] == {"allow": ["data.*"]}
+
+
+def test_rotate_carries_on_behalf_to_the_new_digest(monkeypatch):
+    old = {"sha256:old": {"name": "agent", "interface": "api", "allow": ["data.read"],
+                          "require_actor": False, "on_behalf": {"allow": ["data.*"]}}}
+    fake = _FakeSM(json.dumps(old).encode())
+    _env(monkeypatch, fake)
+    keys._rotate("agent")
+    stored = fake.added[0][1]
+    new = [d for d in stored if d != "sha256:old"][0]
+    assert stored[new]["on_behalf"] == {"allow": ["data.*"]}
+
+
+def test_list_shows_on_behalf(monkeypatch, capsys):
+    recs = {"sha256:a": {"name": "agent", "interface": "api", "allow": ["data.read"],
+                         "on_behalf": {"allow": ["data.*"]}},
+            "sha256:b": {"name": "ci", "interface": "api", "allow": ["*"]}}
+    _env(monkeypatch, _FakeSM(json.dumps(recs).encode()))
+    keys._list()
+    lines = capsys.readouterr().out.splitlines()
+    assert "on_behalf=['data.*']" in lines[0]
+    assert "on_behalf" not in lines[1]

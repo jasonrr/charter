@@ -53,3 +53,10 @@
 - Two tools that differ only by a name constant passed to one shared function → swapping the constants kept the suite green, although one tool promises read-only. When a rewrite touches such lines, assert the distinguishing effect at the downstream boundary.
 - A log line added to make failures visible, fed an error whose message echoes request fields → an unbounded client-controlled log write. Cap anything logged from a library error at a trust boundary.
 - Parallel reviewers on one working tree, with briefs that invite source mutations and a reinstall → they would break each other's test runs. Give each a private copy, or forbid in-place edits in the brief from the start.
+
+## on-behalf-keys (PR #19, 2026-12-01)
+
+- Plan added a key to the dict `auth.identify()` returns and told the implementer to stop on any unexpected test failure → `tests/test_grants.py` asserts that exact dict, so the plan's own change would have stopped the build. An adversarial plan reviewer that applied the plan's code to a scratch copy and ran the suite caught it; a read-only review would not have. When a plan changes a return shape, grep the tests for the literal shape, and have the plan review run the code.
+- A gate written `if body.get("field") is not None` treats an explicit JSON null as "field absent" → on an authorisation field that silently runs the call under the other scope. Gate on presence (`"field" in body`) and let validation refuse the null.
+- `value.lower()` before validating an identity folds some non-ASCII letters into ASCII ones (the Kelvin sign becomes `k`) → check `isascii()` first.
+- The gateway forwards a tool call's arguments to core unchanged → any body field core gives meaning to is settable by a model wherever a front end holds a key that field works with. A new privileged body field needs a sentence in the docs saying which callers must never hold such a key.
